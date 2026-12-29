@@ -1,0 +1,84 @@
+name: Kanso release
+on:
+  push:
+    branches: [main]
+    paths:
+      - dist/kanso.apk
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kanso-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
+      code: ${{ steps.apk.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK components if missing
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || ! -e "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-35"
+          fi
+      - id: apk
+        name: Verify signature, version, alignment and TV entry point
+        run: tools/check-apk.sh
+      - name: Test and compile the source
+        run: ./gradlew --no-daemon -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+      CODE: ${{ needs.check.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish the checked, signed APK and verify the permanent link
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" dist/kanso.apk --target "$GITHUB_SHA" --draft \
+              --title "Kanso $VERSION" --notes "Fire TV launcher · build $CODE. Install over your previous Kanso version to keep your layout."
+          fi
+          gh release download "$tag" --pattern kanso.apk --dir "$RUNNER_TEMP"
+          cmp dist/kanso.apk "$RUNNER_TEMP/kanso.apk"
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+            [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+            gh release edit "$tag" --draft=false --latest
+          fi
+          url="https://github.com/$GH_REPO/releases/latest/download/kanso.apk"
+          for i in {1..8}; do
+            if curl -fsSL "$url" -o "$RUNNER_TEMP/public.apk" && cmp dist/kanso.apk "$RUNNER_TEMP/public.apk"; then
+              echo "Public download matches the signed package."
+              sha256sum "$RUNNER_TEMP/public.apk"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

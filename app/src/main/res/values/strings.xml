@@ -1,0 +1,19 @@
+<resources>
+    <string name="name">Kanso</string>
+    <string name="service">Kanso Home</string>
+    <string name="service_description">Open Kanso when Fire TV Home appears. Only Amazon launcher window changes are checked. Kanso does not read screen contents or remote keys. Disable this service to return to Amazon Home.</string>
+    <string name="settings">Settings</string>
+    <string name="all">All Apps</string>
+    <string name="move">Move</string>
+    <string name="moving">Moving %1$s     ·     Select to save     ·     Back to cancel</string>
+    <string name="remove">Remove from Home</string>
+    <string name="add">Add to Home</string>
+    <string name="details">App settings</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="unavailable">Couldn’t open %1$s</string>
+    <string name="no_apps">No apps available</string>
+    <string name="added">%1$s added to Home</string>
+    <string name="removed">%1$s removed from Home</string>
+    <string name="changed">Apps changed. Move canceled.</string>
+    <string name="manage">Use Manage Installed Applications for %1$s</string>
+</resources>
