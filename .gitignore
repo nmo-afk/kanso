@@ -1,0 +1,14 @@
+.gradle/
+.idea/
+local.properties
+*.iml
+build/
+*.apk
+*.idsig
+*.keystore
+*.p12
+*.jks
+.env*
+captures/
+
+!dist/kanso.apk
