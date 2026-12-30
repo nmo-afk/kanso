@@ -39,7 +39,7 @@ jobs:
         name: Verify signature, version, alignment and TV entry point
         run: tools/check-apk.sh
       - name: Test and compile the source
-        run: ./gradlew --no-daemon -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: ./gradlew --no-daemon -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 
   publish:
     needs: check

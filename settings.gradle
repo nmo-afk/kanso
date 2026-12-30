@@ -9,6 +9,14 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Use the same mirror for Robolectric's native test runtime and Android SDKs.
+        def testMirror = System.getProperty('robolectric.dependency.repo.url')
+        if (testMirror) {
+            maven {
+                url = uri(testMirror)
+                content { includeGroup 'org.robolectric' }
+            }
+        }
         mavenCentral()
     }
 }
