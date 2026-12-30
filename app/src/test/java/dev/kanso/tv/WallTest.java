@@ -11,8 +11,12 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
@@ -228,6 +232,28 @@ public class WallTest {
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void squareBannerUsesItsIconColorButWideAndMulticolorArtStayIntact() {
+        Catalog catalog = new Catalog(context);
+        Bitmap square = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888);
+        square.eraseColor(0xff282114);
+        square.setPixel(72, 72, Color.YELLOW);
+        Drawable artwork = new BitmapDrawable(context.getResources(), square);
+        ActivityInfo info = new ActivityInfo() {
+            @Override public Drawable loadBanner(PackageManager pm) { return artwork; }
+            @Override public Drawable loadIcon(PackageManager pm) { return artwork; }
+        };
+        Catalog.Art art = catalog.load(new Catalog.Item("square", "Sports", info, ""));
+        assertFalse(art.banner());
+        assertEquals(0xff282114, art.background());
+        assertEquals(Color.YELLOW, art.image().getPixel(72, 72));
+        assertEquals(Color.TRANSPARENT, new Catalog.Art(square, true).background());
+        square.setPixel(72, 18, Color.BLUE);
+        assertEquals(Color.TRANSPARENT, new Catalog.Art(square, false).background());
+        square.eraseColor(Color.TRANSPARENT);
+        assertEquals(Color.TRANSPARENT, new Catalog.Art(square, false).background());
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void nativeDrawUsesFourWideCapsulesAndClock() throws Exception {
         open(10);
         ViewGroup root = (ViewGroup)wall.getParent();
@@ -236,6 +262,7 @@ public class WallTest {
         press(KEYCODE_DPAD_RIGHT);
         assertTrue("focus follows the remote", tile(1).isFocused());
         Tile tile = tile(0);
+        tile.setArt(null);
         // Feed the actual renderer the app's own resources to cover both artwork paths.
         for (int i : new int[] { 1, 4 }) {
             android.graphics.drawable.Drawable d = host.getDrawable(i == 1 ? R.drawable.banner : R.drawable.kanso);
@@ -255,7 +282,11 @@ public class WallTest {
                 image.compress(Bitmap.CompressFormat.PNG, 100, output);
             }
         }
-        assertEquals(host.getColor(R.color.midnight), image.getPixel(0, 0));
+        int right = image.getWidth() - 1, bottom = image.getHeight() - 1;
+        assertNotEquals(image.getPixel(0, 0), image.getPixel(right, 0));
+        assertNotEquals(image.getPixel(0, bottom), image.getPixel(right, bottom));
+        assertNotEquals(image.getPixel(0, 0), image.getPixel(0, bottom));
+        assertTrue(Color.luminance(image.getPixel(right, 0)) < .1f);
         assertEquals(host.getColor(R.color.slate), image.getPixel(
                 wall.getLeft() + tile.getWidth() / 2, wall.getTop() + tile.getHeight() / 4));
     }

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.util.LruCache;
 
@@ -33,7 +34,23 @@ final class Catalog {
         }
     }
 
-    record Art(Bitmap image, boolean banner) {}
+    record Art(Bitmap image, boolean banner, int background) {
+        Art(Bitmap image, boolean banner) {
+            this(image, banner, banner ? Color.TRANSPARENT : iconBackground(image));
+        }
+
+        // Sample inside the mask so rounded corners and legacy icon padding are ignored.
+        private static int iconBackground(Bitmap icon) {
+            int size = icon.getWidth();
+            if (size != icon.getHeight()) return Color.TRANSPARENT;
+            int mid = size / 2, near = size / 8, far = size - near - 1;
+            int color = icon.getPixel(mid, near);
+            if (Color.alpha(color) != 255 || icon.getPixel(mid, far) != color
+                    || icon.getPixel(near, mid) != color || icon.getPixel(far, mid) != color)
+                return Color.TRANSPARENT;
+            return color;
+        }
+    }
     private final PackageManager pm;
     private final String ownPackage;
     private final LruCache<String, Art> cache = new LruCache<>(6 * 1024 * 1024) {

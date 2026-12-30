@@ -62,7 +62,7 @@ public final class HomeActivity extends Activity {
         int width = getResources().getDisplayMetrics().widthPixels;
         int height = getResources().getDisplayMetrics().heightPixels;
         int side = Math.round(.046f * width), cap = Math.round(height * .106f);
-        root.setBackgroundColor(getColor(R.color.midnight));
+        root.setBackground(Backdrop.create(this));
         title = new TextView(this);
         title.setTextColor(getColor(R.color.sky));
         title.setSingleLine();
@@ -101,12 +101,12 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        FireHomeService.inFront = true;
+        FireHomeService.setInFront(true);
         refresh(false);
     }
 
     @Override protected void onPause() {
-        FireHomeService.inFront = false;
+        FireHomeService.setInFront(false);
         super.onPause();
     }
 

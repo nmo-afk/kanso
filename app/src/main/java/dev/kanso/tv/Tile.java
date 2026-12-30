@@ -3,6 +3,7 @@ package dev.kanso.tv;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -21,10 +22,13 @@ final class Tile extends View {
     final Path mask = new Path();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private final RectF image = new RectF();
     private final int pearl, slate, sky;
     private final Wall wall;
     private String label;
+    private int fill;
+    private float labelX, labelY;
     private Catalog.Art art;
     boolean requested;
 
@@ -35,9 +39,7 @@ final class Tile extends View {
         pearl = context.getColor(R.color.pearl);
         slate = context.getColor(R.color.slate);
         sky = context.getColor(R.color.sky);
-        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         text.setTextAlign(Paint.Align.CENTER);
-        text.setColor(pearl);
         setContentDescription(item.label());
         setFocusableInTouchMode(true);
 
@@ -63,6 +65,13 @@ final class Tile extends View {
 
     private void geometry() {
         float h = surface.height(), cx = surface.centerX(), cy = surface.centerY();
+        boolean solid = art != null && art.background() != Color.TRANSPARENT;
+        fill = solid ? art.background() : slate;
+        text.setColor(solid ? (Color.luminance(fill) > .18f ? Color.BLACK : Color.WHITE) : pearl);
+        if (solid && fitLogoAndName(cx, cy, h)) return;
+        text.setTypeface(medium);
+        labelX = cx;
+        labelY = cy + (item.info() == null || art != null ? .249f * h : 0);
         if (art != null) {
             Bitmap b = art.image();
             float fit = art.banner() ? Math.min(surface.width() / b.getWidth(), h / b.getHeight())
@@ -79,6 +88,27 @@ final class Tile extends View {
         label = TextUtils.ellipsize(item.label(), text, room, TextUtils.TruncateAt.END).toString();
     }
 
+    // Extend the icon's flat color across the capsule. Long names keep the stacked layout.
+    private boolean fitLogoAndName(float cx, float cy, float h) {
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTextSize(.228f * h);
+        float room = surface.width() * .59f;
+        float width = text.measureText(item.label());
+        if (width > room) {
+            float size = text.getTextSize() * room / width;
+            if (size < .145f * h) return false;
+            text.setTextSize(size);
+            width = text.measureText(item.label());
+        }
+        float x = cx - (width + .065f * h) / 2;
+        float radius = .26f * h;
+        image.set(x - radius, cy - radius, x + radius, cy + radius);
+        label = item.label();
+        labelX = cx + .19f * h;
+        labelY = cy;
+        return true;
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         boolean active = isFocused();
         float h = surface.height(), cx = surface.centerX(), cy = surface.centerY();
@@ -90,7 +120,7 @@ final class Tile extends View {
             paint.setAlpha(255);
         }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(slate);
+        paint.setColor(fill);
         canvas.drawRoundRect(surface, h / 2, h / 2, paint);
         if (art != null) {
             canvas.save();
@@ -101,8 +131,7 @@ final class Tile extends View {
         boolean utility = item.info() == null;
         if (utility) drawSymbol(canvas, cx, cy - h * .115f, h);
         if (art == null || !art.banner()) {
-            float y = cy + (utility || art != null ? .249f * h : 0);
-            canvas.drawText(label, cx, y - (text.descent() + text.ascent()) / 2, text);
+            canvas.drawText(label, labelX, labelY - (text.descent() + text.ascent()) / 2, text);
         }
         if (active) {
             paint.setStyle(Paint.Style.STROKE);
