@@ -2,7 +2,6 @@ package dev.kanso.tv;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.provider.Settings;
 import android.view.Window;
@@ -21,6 +20,8 @@ import android.view.KeyEvent;
 import android.widget.FrameLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
+import android.widget.LinearLayout;
+import android.view.View;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -45,6 +46,10 @@ public final class HomeActivity extends Activity {
     private int revision;
     private String moving;
     private Updater updater;
+    private Weather weather;
+    private TextView weatherLine, weatherCredit;
+    private int weatherIconSize;
+    private final Runnable weatherChanged = this::showWeather;
     private boolean resumed;
     private Dialog ambientPreview;
     private final Runnable autoCheck = new Runnable() {
@@ -72,13 +77,14 @@ public final class HomeActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         updater = Updater.get(this);
+        weather = Weather.get(this);
         catalog = new Catalog(this);
         actions = new Actions(this);
         layout = new Layout(getSharedPreferences("wall", MODE_PRIVATE));
         FrameLayout root = new FrameLayout(this);
         int width = getResources().getDisplayMetrics().widthPixels;
         int height = getResources().getDisplayMetrics().heightPixels;
-        int side = Math.round(.046f * width), cap = Math.round(height * .106f);
+        int side = Math.round(.046f * width), cap = Math.round(height * .157f);
         root.setBackground(Backdrop.create(this));
         title = new TextView(this);
         title.setTextColor(getColor(R.color.sky));
@@ -86,23 +92,53 @@ public final class HomeActivity extends Activity {
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setGravity(Gravity.CENTER_VERTICAL);
         title.setTextSize(TypedValue.COMPLEX_UNIT_PX, width * .0175f);
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams((int)(width * .70f), cap);
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams((int)(width * .49f), cap);
         top.leftMargin = Math.round(width * .063f);
         top.topMargin = Math.round(height * .019f);
         root.addView(title, top);
 
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.END | Gravity.TOP);
         TextClock clock = new TextClock(this);
+        clock.setFormat12Hour("HH:mm");
+        clock.setFormat24Hour("HH:mm");
         clock.setTextColor(getColor(R.color.pearl));
         clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, width * .022f);
-        clock.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout.LayoutParams time = new FrameLayout.LayoutParams(-2, cap, Gravity.TOP | Gravity.END);
+        clock.setGravity(Gravity.END);
+        clock.setIncludeFontPadding(false);
+        header.addView(clock, new LinearLayout.LayoutParams(-2, -2));
+        TextClock date = new TextClock(this);
+        date.setFormat12Hour("EEEE, d MMMM yyyy");
+        date.setFormat24Hour("EEEE, d MMMM yyyy");
+        date.setTextColor(getColor(R.color.pearl));
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, width * .0115f);
+        date.setIncludeFontPadding(false);
+        date.setGravity(Gravity.END);
+        header.addView(date, new LinearLayout.LayoutParams(-2, -2));
+        weatherLine = new TextView(this);
+        weatherLine.setTextColor(getColor(R.color.pearl));
+        weatherLine.setTextSize(TypedValue.COMPLEX_UNIT_PX, width * .0115f);
+        weatherLine.setIncludeFontPadding(false);
+        weatherLine.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        weatherIconSize = Math.round(width * .014f);
+        weatherLine.setCompoundDrawablePadding(Math.round(width * .003f));
+        header.addView(weatherLine, new LinearLayout.LayoutParams(-2, -2));
+        weatherCredit = new TextView(this);
+        weatherCredit.setTextColor(getColor(R.color.sky));
+        weatherCredit.setTextSize(TypedValue.COMPLEX_UNIT_PX, width * .0075f);
+        weatherCredit.setIncludeFontPadding(false);
+        weatherCredit.setText(R.string.weather_credit);
+        header.addView(weatherCredit, new LinearLayout.LayoutParams(-2, -2));
+        FrameLayout.LayoutParams time = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         time.rightMargin = top.leftMargin;
         time.topMargin = top.topMargin;
-        root.addView(clock, time);
+        root.addView(header, time);
+        showWeather();
 
         wall = new Wall(this);
         FrameLayout.LayoutParams grid = new FrameLayout.LayoutParams(-1, -1);
-        grid.setMargins(side, cap, side, Math.round(.063f * height));
+        grid.setMargins(side, cap + top.topMargin, side, Math.round(.063f * height));
         root.addView(wall, grid);
         setContentView(root);
         if (state != null) allApps = state.getBoolean("all");
@@ -120,6 +156,7 @@ public final class HomeActivity extends Activity {
         super.onResume();
         FireHomeService.setInFront(true);
         resumed = true;
+        weather.start(weatherChanged);
         main.removeCallbacks(autoCheck);
         main.postDelayed(autoCheck, 5000);
         refresh(false);
@@ -127,6 +164,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        weather.stop(weatherChanged);
         main.removeCallbacks(autoCheck);
         FireHomeService.setInFront(false);
         super.onPause();
@@ -153,6 +191,7 @@ public final class HomeActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        weather.stop(weatherChanged);
         unregisterReceiver(changes);
         closeMenu();
         if (ambientPreview != null) ambientPreview.dismiss();
@@ -291,17 +330,27 @@ public final class HomeActivity extends Activity {
         if (!allApps && moving == null) title.setText(updateHint());
     }
 
+    private void showWeather() {
+        Weather.Reading reading = weather.current(System.currentTimeMillis());
+        weatherLine.setVisibility(reading == null ? View.GONE : View.VISIBLE);
+        weatherCredit.setVisibility(reading == null ? View.GONE : View.VISIBLE);
+        if (reading == null) return;
+        weatherLine.setText(reading.text);
+        WeatherIcon icon = new WeatherIcon(reading, getColor(R.color.pearl));
+        icon.setBounds(0, 0, weatherIconSize, weatherIconSize);
+        weatherLine.setCompoundDrawables(icon, null, null, null);
+    }
+
     private void kansoSettings() {
-        SharedPreferences ambient = getSharedPreferences("ambient", MODE_PRIVATE);
         Map<Integer, Runnable> choices = new LinkedHashMap<>();
         choices.put(R.string.preview_ambient, this::previewAmbient);
         choices.put(R.string.configure_ambient, () -> {
             if (!actions.start(new Intent(Settings.ACTION_DREAM_SETTINGS)))
                 Toast.makeText(this, "Fire OS hides screensaver settings. See Kanso's ADB setup guide.", Toast.LENGTH_LONG).show();
         });
-        boolean showWeather = ambient.getBoolean(Weather.ENABLED, false);
+        boolean showWeather = weather.enabled();
         choices.put(showWeather ? R.string.weather_off : R.string.weather_on, () -> {
-            ambient.edit().putBoolean(Weather.ENABLED, !showWeather).apply();
+            weather.setEnabled(!showWeather);
             Toast.makeText(this, showWeather ? "Weather hidden" : "Liverpool weather enabled", Toast.LENGTH_SHORT).show();
         });
         choices.put(R.string.check_update, () -> {

@@ -71,6 +71,8 @@ public class WallTest {
     }
 
     private void open(int count) throws Exception {
+        // UI tests do not make real weather requests.
+        context.getSharedPreferences("ambient", Context.MODE_PRIVATE).edit().putBoolean(Weather.ENABLED, false).apply();
         for (int i = 0; i < count; i++) install(i);
         controller = Robolectric.buildActivity(HomeActivity.class).setup();
         host = controller.get();
@@ -274,7 +276,10 @@ public class WallTest {
     public void nativeDrawUsesFourWideCapsulesAndClock() throws Exception {
         open(10);
         ViewGroup root = (ViewGroup)wall.getParent();
-        assertTrue(root.getChildAt(1) instanceof android.widget.TextClock);
+        android.widget.LinearLayout header = (android.widget.LinearLayout) root.getChildAt(1);
+        assertEquals("HH:mm", ((android.widget.TextClock)header.getChildAt(0)).getFormat24Hour().toString());
+        assertEquals("EEEE, d MMMM yyyy", ((android.widget.TextClock)header.getChildAt(1)).getFormat24Hour().toString());
+        assertTrue(header.getBottom() <= wall.getTop());
         assertTrue("initial focus", tile(0).isFocused());
         press(KEYCODE_DPAD_RIGHT);
         assertTrue("focus follows the remote", tile(1).isFocused());

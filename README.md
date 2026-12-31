@@ -1,6 +1,6 @@
 # Kanso
 
-A small, mostly offline home screen for Fire TV. Four columns of original app artwork, a soft blue gradient, a focus glow and a clock.
+A small, mostly offline home screen for Fire TV. Four columns of original app artwork, a soft blue gradient, a focus glow, a 24-hour clock, full date and local weather.
 
 [Download Kanso for Fire TV](https://github.com/nmo-afk/kanso/releases/latest/download/kanso.apk)
 
@@ -41,10 +41,16 @@ The service uses window changes across apps to stop recovery. It temporarily lis
 
 Hold Select on the Settings tile and choose **Preview screensaver**. Press a remote key to exit.
 The native screensaver uses the original midnight blue (#101B2B), slowly moving blue light,
-a large 24-hour clock, the full date and subtle clock drift. There is no video or image download.
-Enable Liverpool weather in the same menu if you want current conditions in Celsius. Weather is
-off by default, uses city-centre coordinates only, credits Open-Meteo, caches for 30 minutes and
-disappears if the last reading is over two hours old. No location permission is needed.
+a large 24-hour clock, the full date and continuous drift of the entire text group. There is no
+video or image download. Weather is enabled by default (unless previously switched off), uses
+the selected Liverpool postcode area, and appears on both Home and the screensaver.
+Both views share a cache, request current conditions in Celsius every 15 minutes while visible,
+and hide readings older than two hours based on the provider timestamp. No location permission
+is needed. The request-driven [weather endpoint](https://kanso-weather-nmo.vercel.app/api/weather)
+runs on Vercel Hobby, caches valid responses for ten minutes and uses Open-Meteo's non-commercial
+API. If the hosted endpoint is unreachable, the app can query Open-Meteo directly. Neither
+view starts scheduled background requests when hidden. Weather may be switched off in Kanso settings.
+The cloud source and tests are in `weather-cloud/`; no paid service, database or scheduled job is needed.
 
 For system-wide idle activation, choose **System screensaver settings** if available and select
 Kanso screensaver. Fire OS may hide that menu. DreamService support varies by firmware, so the
@@ -60,6 +66,7 @@ adb shell settings get secure screensaver_enabled
 adb shell settings get secure screensaver_components
 adb shell settings get secure screensaver_default_component
 adb shell settings get secure screensaver_activate_on_sleep
+adb shell settings get system screen_off_timeout
 ```
 
 Then set Kanso as the dream:
@@ -69,12 +76,12 @@ adb shell settings put secure screensaver_components dev.kanso.tv/.AmbientDream
 adb shell settings put secure screensaver_default_component dev.kanso.tv/.AmbientDream
 adb shell settings put secure screensaver_enabled 1
 adb shell settings put secure screensaver_activate_on_sleep 1
+adb shell settings put system screen_off_timeout 60000
 ```
 
-Leave the existing idle and sleep timeouts unchanged. Test first on Home, then in another idle app,
-then during actual playback and after a reboot. Restore your four recorded settings using
-`adb shell settings put secure KEY VALUE` (or `adb shell settings delete secure KEY` if the
-original output was `null`) if the screen stays black, starts during playback, or wake is unreliable.
+The recommended idle delay is one minute; leave the separate sleep timeout unchanged. Test first on Home, then in another idle app,
+then during actual playback and after a reboot. Restore your recorded settings using the original namespace (secure or system) and value,
+or `settings delete NAMESPACE KEY` if the original output was `null` if the screen stays black, starts during playback, or wake is unreliable.
 No root or persistent ADB connection is required. Do not disable Amazon's power management.
 
 ## Automatic updates

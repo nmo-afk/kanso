@@ -21,7 +21,7 @@ final class AmbientView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix matrix = new Matrix();
     private final RadialGradient[] waves = {
-        glow(0xA500408D), glow(0x840055A8), glow(0x70002562)
+        glow(0xB52D4F78), glow(0x90325171), glow(0x7833445E), glow(0x60233D63)
     };
     private final Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
     private final Typeface normal = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -29,12 +29,14 @@ final class AmbientView extends View {
     private final SimpleDateFormat date = new SimpleDateFormat("EEEE, d MMMM yyyy", Locale.UK);
     private final long start = SystemClock.elapsedRealtime();
     private final Weather weather;
+    private final Runnable weatherChanged = this::invalidate;
+    private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private long minute = Long.MIN_VALUE;
     private String timeText = "", dateText = "";
 
     AmbientView(Context context) {
         super(context);
-        weather = new Weather(context);
+        weather = Weather.get(context);
         setContentDescription(context.getString(R.string.ambient));
     }
 
@@ -45,11 +47,11 @@ final class AmbientView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        weather.start(this::invalidate);
+        weather.start(weatherChanged);
     }
 
     @Override protected void onDetachedFromWindow() {
-        weather.stop();
+        weather.stop(weatherChanged);
         super.onDetachedFromWindow();
     }
 
@@ -62,14 +64,17 @@ final class AmbientView extends View {
         super.onDraw(c);
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        double phase = (SystemClock.elapsedRealtime() - start) * Math.PI / 60000;
+        double phase = (SystemClock.elapsedRealtime() - start) * 2 * Math.PI / 85000;
         c.drawColor(getContext().getColor(R.color.midnight));
-        wave(c, 0, w * (.23f + .065f * sin(phase)), h * (.22f + .10f * sin(phase + .8)),
-                w * .76f, h * .59f, 19);
-        wave(c, 1, w * (.51f + .075f * sin(phase + 1.8)), h * (.69f + .07f * sin(phase)),
-                w * .68f, h * .22f, -20);
-        wave(c, 2, w * (.88f + .05f * sin(phase + 3)), h * .78f,
-                w * .52f, h * .62f, -18);
+        // Layered, curved, moving light in the original midnight-blue palette.
+        wave(c, 0, w * (.25f + .21f * sin(phase)), h * (.28f + .17f * sin(phase + .8)),
+                w * .82f, h * .53f, -22 + 12 * sin(phase / 2));
+        wave(c, 1, w * (.52f + .23f * sin(phase + 1.8)), h * (.66f + .19f * sin(phase)),
+                w * .73f, h * .31f, -20 + 15 * sin(phase + .9));
+        wave(c, 2, w * (.85f + .16f * sin(phase + 3)), h * (.70f + .19f * sin(phase + 2)),
+                w * .65f, h * .66f, 18);
+        wave(c, 3, w * (.50f + .23f * sin(phase + 4)), h * (.09f + .15f * sin(phase + 2.8)),
+                w * .76f, h * .22f, 13);
 
         long now = System.currentTimeMillis();
         if (now / 60000 != minute) {
@@ -80,19 +85,25 @@ final class AmbientView extends View {
             timeText = clock.format(instant);
             dateText = date.format(instant);
         }
-        String forecast = weather.current(now);
-        // Small, continuous drift reduces stationary high-contrast pixels.
-        float x = w * (.5f + .012f * sin(phase / 5));
-        float y = h * (.5f + .018f * sin(phase / 7));
+        Weather.Reading forecast = weather.current(now);
+        // Move the whole text group, including attribution, rather than just the background.
+        float x = w * (.5f + .085f * sin(phase / 2.2));
+        float y = h * (.48f + .065f * sin(phase / 2.7 + .5));
         float scale = Math.min(w / 16, h / 9);
-        line(c, timeText, x, y - scale * .78f, scale * 2.65f, light, Color.WHITE, w * .85f);
-        line(c, dateText, x, y + scale * .82f, scale * .48f, normal, 0xFFEAF2F8, w * .86f);
+        line(c, timeText, x, y - scale * .78f, scale * 2.65f, light, 0xFFE4ECF7, w * .74f);
+        line(c, dateText, x, y + scale * .82f, scale * .48f, normal, 0xFFD6E1EF, w * .74f);
         if (forecast != null) {
-            line(c, forecast, x, y + scale * 1.69f, scale * .40f, normal, 0xFFEAF2F8, w * .85f);
-            line(c, getContext().getString(R.string.weather_credit), w * .50f, h * .94f,
-                    scale * .18f, normal, 0xFFB6C4D4, w * .8f);
+            float iconSize = scale * .53f, gap = scale * .15f;
+            paint.setTypeface(normal); paint.setTextSize(scale * .40f);
+            float textWidth = paint.measureText(forecast.text);
+            float left = x - (textWidth + gap + iconSize) / 2;
+            float weatherY = y + scale * 1.64f;
+            WeatherIcon.draw(c, left, weatherY - iconSize / 2, iconSize, forecast.code, forecast.day, iconPaint, 0xFFD6E1EF);
+            line(c, forecast.text, left + iconSize + gap + textWidth / 2, weatherY, scale * .40f, normal, 0xFFD6E1EF, w * .68f);
+            line(c, getContext().getString(R.string.weather_credit), x, y + scale * 2.13f,
+                    scale * .18f, normal, 0xFFB6C4D4, w * .70f);
         }
-        if (isAttachedToWindow() && isShown()) postInvalidateDelayed(100);
+        if (isAttachedToWindow() && isShown()) postInvalidateDelayed(66);
     }
 
     private static float sin(double angle) { return (float)Math.sin(angle); }

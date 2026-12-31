@@ -91,4 +91,24 @@ public class UpdatesTest {
         assertThrows(IOException.class, () -> Weather.format(Double.NaN, 3));
         assertThrows(IOException.class, () -> Weather.format(7, 999));
     }
+    @Test public void weatherIsDefaultOnAndPersistedReadingExpiresByModelTime() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        var prefs = context.getSharedPreferences("ambient", Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        JSONObject sample = new JSONObject().put("schema", 1).put("temperature_c", 6.4)
+                .put("weather_code", 3).put("is_day", 0).put("observed_at", now / 1000);
+        prefs.edit().clear().putString("weather_v2", sample.toString()).apply();
+        Weather weather = new Weather(context);
+        assertTrue(weather.enabled());
+        assertEquals("6°C · Cloudy", weather.current(now).text);
+        assertFalse(weather.current(now).day);
+        assertNull(weather.current(now + Weather.STALE));
+        weather.setEnabled(false);
+        assertNull(weather.current(now));
+        weather.setEnabled(true);
+        assertEquals("6°C · Cloudy", weather.current(now).text);
+        assertThrows(IOException.class, () -> Weather.parse(sample.put("observed_at", (now - Weather.STALE) / 1000), now));
+        assertThrows(IOException.class, () -> Weather.parse(sample.put("observed_at", (now + Weather.REFRESH * 2) / 1000), now));
+        assertEquals(900000L, Weather.REFRESH);
+    }
 }
