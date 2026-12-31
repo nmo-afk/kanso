@@ -16,4 +16,16 @@
     <string name="removed">%1$s removed from Home</string>
     <string name="changed">Apps changed. Move canceled.</string>
     <string name="manage">Use Manage Installed Applications for %1$s</string>
+    <string name="ambient">Kanso screensaver</string>
+    <string name="kanso_options">Kanso settings</string>
+    <string name="preview_ambient">Preview screensaver</string>
+    <string name="configure_ambient">System screensaver settings</string>
+    <string name="weather_on">Show Liverpool weather</string>
+    <string name="weather_off">Hide weather</string>
+    <string name="check_update">Check for updates</string>
+    <string name="install_update">Install downloaded update</string>
+    <string name="auto_updates_on">Enable automatic updates</string>
+    <string name="auto_updates_off">Disable automatic updates</string>
+    <string name="update_ready">Update ready · Hold Settings</string>
+    <string name="weather_credit">Weather: Open-Meteo.com</string>
 </resources>

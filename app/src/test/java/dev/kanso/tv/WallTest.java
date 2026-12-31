@@ -180,7 +180,9 @@ public class WallTest {
     @Test @Config(sdk = {30, 35})
     public void allAppsRestoresFocusAndUtilitiesStayFixed() throws Exception {
         open(6);
-        assertFalse(tile(7).performLongClick());
+        assertTrue(tile(7).performLongClick());
+        ShadowDialog.getLatestDialog().dismiss();
+        idle(50);
         wall.focus(6);
         press(KEYCODE_DPAD_CENTER);
         assertEquals(6, wall.getChildCount());
@@ -188,6 +190,21 @@ public class WallTest {
         idle(50);
         assertEquals(6, wall.position());
         assertEquals(Catalog.ALL, tile(6).item.id());
+    }
+
+    @Test public void screensaverPreviewAndSettingsPreserveHomeFocus() throws Exception {
+        open(3);
+        choose(4, R.string.preview_ambient);
+        Dialog preview = ShadowDialog.getLatestDialog();
+        assertTrue(preview.isShowing());
+        assertNull(shadowOf(host).getNextStartedActivity());
+        preview.dispatchKeyEvent(new KeyEvent(ACTION_UP, KEYCODE_DPAD_DOWN));
+        idle(50);
+        assertFalse(preview.isShowing());
+        assertEquals(4, wall.position());
+        tile(4).performClick();
+        assertEquals("com.amazon.tv.launcher.ui.MainSettingsActivity",
+                shadowOf(host).getNextStartedActivity().getComponent().getClassName());
     }
 
     @Test public void emptyHomeKeepsSettingsAndAllApps() throws Exception {

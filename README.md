@@ -1,6 +1,6 @@
 # Kanso
 
-A small, offline home screen for Fire TV. Four columns of original app artwork, a soft blue gradient, a focus glow and a clock.
+A small, mostly offline home screen for Fire TV. Four columns of original app artwork, a soft blue gradient, a focus glow and a clock.
 
 [Download Kanso for Fire TV](https://github.com/nmo-afk/kanso/releases/latest/download/kanso.apk)
 
@@ -20,6 +20,7 @@ Save the linked URL in Downloader or use it for one shortened code. It always po
 | App settings | Open the selected app’s system settings or the device’s application manager |
 | Uninstall | Request system confirmation for a removable app |
 | Settings | Open Fire TV settings directly |
+| Hold Select on Settings | Kanso screensaver, weather and update options |
 | Back on Home | Leave Kanso and temporarily allow the stock launcher through |
 
 Home starts with all launchable apps. New installs appear automatically. Apps with both standard and TV entries appear once, with the TV entry preferred.
@@ -35,6 +36,62 @@ Kanso Home reacts to Amazon Home appearing and to the system’s Home signal whe
 After a restart, Kanso checks for an early accessibility connection on Fire TV and also handles the boot broadcast. On wake it gives a returning app time to resume before retrying a pending Home request. You do not need a helper app or an ongoing ADB connection.
 
 The service uses window changes across apps to stop recovery. It temporarily listens for focus changes while Amazon Home is the last known screen. It does not inspect screen text, filter keys or change other accessibility services. Amazon Home can appear briefly. Some Fire OS builds can suppress Home signals or reuse the Home window for other screens. If Fire OS sends no event, Kanso may miss a press. Back on Kanso Home lets you visit the stock launcher. Disable Kanso Home to stop the shortcut entirely.
+
+## Kanso screensaver (experimental Fire OS compatibility)
+
+Hold Select on the Settings tile and choose **Preview screensaver**. Press a remote key to exit.
+The native screensaver uses the original midnight blue (#101B2B), slowly moving blue light,
+a large 24-hour clock, the full date and subtle clock drift. There is no video or image download.
+Enable Liverpool weather in the same menu if you want current conditions in Celsius. Weather is
+off by default, uses city-centre coordinates only, credits Open-Meteo, caches for 30 minutes and
+disappears if the last reading is over two hours old. No location permission is needed.
+
+For system-wide idle activation, choose **System screensaver settings** if available and select
+Kanso screensaver. Fire OS may hide that menu. DreamService support varies by firmware, so the
+automatic system-wide behavior needs real-device testing. This APK does not change system
+settings automatically, simulate global inactivity or keep the stick awake. The native system
+decides when to start or stop dreaming, including during video playback.
+
+If the menu is unavailable, advanced users can use their existing ADB connection. First record the
+current values (including any literal `null` output) so you can restore them:
+
+```sh
+adb shell settings get secure screensaver_enabled
+adb shell settings get secure screensaver_components
+adb shell settings get secure screensaver_default_component
+adb shell settings get secure screensaver_activate_on_sleep
+```
+
+Then set Kanso as the dream:
+
+```sh
+adb shell settings put secure screensaver_components dev.kanso.tv/.AmbientDream
+adb shell settings put secure screensaver_default_component dev.kanso.tv/.AmbientDream
+adb shell settings put secure screensaver_enabled 1
+adb shell settings put secure screensaver_activate_on_sleep 1
+```
+
+Leave the existing idle and sleep timeouts unchanged. Test first on Home, then in another idle app,
+then during actual playback and after a reboot. Restore your four recorded settings using
+`adb shell settings put secure KEY VALUE` (or `adb shell settings delete secure KEY` if the
+original output was `null`) if the screen stays black, starts during playback, or wake is unreliable.
+No root or persistent ADB connection is required. Do not disable Amazon's power management.
+
+## Automatic updates
+
+Kanso automatically checks the public GitHub latest stable release from Home, at most once every
+24 hours after a successful check. Failed checks retry after a while, and holding Settings lets
+you check immediately or switch automatic checks off. A newer APK is downloaded privately
+without leaving the launcher. Kanso checks the release asset size, SHA-256 if GitHub supplies it,
+and the APK package name, version code, exact signer and version name. Invalid downloads are rejected.
+
+When the subtle **Update ready · Hold Settings** hint appears, hold Select on Settings and select
+**Install downloaded update**. The first time, allow Kanso to install unknown apps if asked; return to
+Kanso and select Install again. Fire OS will show its own installation confirmation. Updates are
+not silently installed, do not interrupt playback, and do not uninstall Kanso. Existing layout data
+is kept by Android's in-place upgrade. After an upgrade, check that Kanso Home is still bound;
+some Fire OS builds require opening Kanso or re-enabling accessibility after a package replacement.
+The same permanent Downloader URL remains usable for manual recovery.
 
 ## Building
 

@@ -1,6 +1,12 @@
 package dev.kanso.tv;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.provider.Settings;
+import android.view.Window;
+import android.view.WindowManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -38,6 +44,16 @@ public final class HomeActivity extends Activity {
     private boolean allApps;
     private int revision;
     private String moving;
+    private Updater updater;
+    private boolean resumed;
+    private Dialog ambientPreview;
+    private final Runnable autoCheck = new Runnable() {
+        @Override public void run() {
+            if (!resumed) return;
+            if (hasWindowFocus() && ambientPreview == null) updater.check(false, HomeActivity.this::updateStatus);
+            main.postDelayed(this, Updater.RETRY);
+        }
+    };
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
@@ -55,6 +71,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        updater = Updater.get(this);
         catalog = new Catalog(this);
         actions = new Actions(this);
         layout = new Layout(getSharedPreferences("wall", MODE_PRIVATE));
@@ -102,10 +119,15 @@ public final class HomeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         FireHomeService.setInFront(true);
+        resumed = true;
+        main.removeCallbacks(autoCheck);
+        main.postDelayed(autoCheck, 5000);
         refresh(false);
     }
 
     @Override protected void onPause() {
+        resumed = false;
+        main.removeCallbacks(autoCheck);
         FireHomeService.setInFront(false);
         super.onPause();
     }
@@ -133,6 +155,7 @@ public final class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         unregisterReceiver(changes);
         closeMenu();
+        if (ambientPreview != null) ambientPreview.dismiss();
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -187,7 +210,7 @@ public final class HomeActivity extends Activity {
             utility(items, Catalog.ALL, R.string.all);
             utility(items, Catalog.SETTINGS, R.string.settings);
         }
-        title.setText(allApps ? getString(items.isEmpty() ? R.string.no_apps : R.string.all) : "");
+        title.setText(allApps ? getString(items.isEmpty() ? R.string.no_apps : R.string.all) : updateHint());
         wall.moving = false;
         int at = order.indexOf(focusId);
         wall.display(items, at < 0 ? fallback : at);
@@ -228,7 +251,12 @@ public final class HomeActivity extends Activity {
     }
 
     boolean options(Catalog.Item item) {
-        if (moving != null || item.info() == null) return false;
+        if (moving != null) return false;
+        if (Catalog.SETTINGS.equals(item.id())) {
+            kansoSettings();
+            return true;
+        }
+        if (item.info() == null) return false;
         Map<Integer, Runnable> choices = new LinkedHashMap<>();
         if (!allApps && order.size() > 3) choices.put(R.string.move, () -> {
             moving = item.id();
@@ -252,6 +280,84 @@ public final class HomeActivity extends Activity {
         menu.setOnDismissListener(dialog -> { if (dialog == menu) menu = null; });
         menu.show();
         return true;
+    }
+
+    private String updateHint() {
+        return updater.ready() == null ? "" : getString(R.string.update_ready);
+    }
+
+    private void updateStatus(String status, String version) {
+        if (isDestroyed()) return;
+        if (!allApps && moving == null) title.setText(updateHint());
+    }
+
+    private void kansoSettings() {
+        SharedPreferences ambient = getSharedPreferences("ambient", MODE_PRIVATE);
+        Map<Integer, Runnable> choices = new LinkedHashMap<>();
+        choices.put(R.string.preview_ambient, this::previewAmbient);
+        choices.put(R.string.configure_ambient, () -> {
+            if (!actions.start(new Intent(Settings.ACTION_DREAM_SETTINGS)))
+                Toast.makeText(this, "Fire OS hides screensaver settings. See Kanso's ADB setup guide.", Toast.LENGTH_LONG).show();
+        });
+        boolean showWeather = ambient.getBoolean(Weather.ENABLED, false);
+        choices.put(showWeather ? R.string.weather_off : R.string.weather_on, () -> {
+            ambient.edit().putBoolean(Weather.ENABLED, !showWeather).apply();
+            Toast.makeText(this, showWeather ? "Weather hidden" : "Liverpool weather enabled", Toast.LENGTH_SHORT).show();
+        });
+        choices.put(R.string.check_update, () -> {
+            Toast.makeText(this, "Checking for updates…", Toast.LENGTH_SHORT).show();
+            updater.check(true, (status, version) -> {
+                updateStatus(status, version);
+                if (resumed && hasWindowFocus() && !isDestroyed())
+                    Toast.makeText(this, status, Toast.LENGTH_LONG).show();
+            });
+        });
+        if (updater.ready() != null) choices.put(R.string.install_update, this::installUpdate);
+        boolean auto = updater.automatic();
+        choices.put(auto ? R.string.auto_updates_off : R.string.auto_updates_on, () -> {
+            updater.setAutomatic(!auto);
+            if (!auto) updater.check(true, this::updateStatus);
+        });
+        menu = new Options(this, getString(R.string.kanso_options), choices);
+        menu.setOnDismissListener(dialog -> { if (dialog == menu) menu = null; });
+        menu.show();
+    }
+
+    private void previewAmbient() {
+        FireHomeService.leaveHome();
+        Dialog preview = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        ambientPreview = preview;
+        preview.setContentView(new AmbientView(this));
+        Window window = preview.getWindow();
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        preview.setOnKeyListener((dialog, key, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_UP) preview.dismiss();
+            return true;
+        });
+        preview.setOnDismissListener(dialog -> { if (ambientPreview == preview) ambientPreview = null; });
+        preview.show();
+        window.setLayout(-1, -1);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void installUpdate() {
+        if (updater.ready() == null || !Updater.file(this).isFile()) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            if (!actions.start(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.fromParts("package", getPackageName(), null)))) {
+                Toast.makeText(this, "Allow Kanso in Fire TV's Install unknown apps settings, then try again.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        Intent install = new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(UpdateFile.URI, UpdateFile.APK_TYPE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!actions.start(install)) {
+            install.setAction(Intent.ACTION_VIEW);
+            if (!actions.start(install)) Toast.makeText(this, "Fire OS could not open the package installer.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void closeMenu() {
