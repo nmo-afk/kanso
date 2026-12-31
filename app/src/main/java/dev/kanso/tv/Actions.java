@@ -13,6 +13,7 @@ final class Actions {
 
     boolean start(Intent intent) {
         try {
+            FireHomeService.leaveHome();
             host.startActivity(intent);
             return true;
         } catch (ActivityNotFoundException | SecurityException e) {

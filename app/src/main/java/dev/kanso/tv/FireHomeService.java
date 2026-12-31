@@ -1,6 +1,7 @@
 package dev.kanso.tv;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -14,23 +15,55 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 
-/** Optional Fire TV bridge. The system controls whether the service is enabled. */
+import java.lang.ref.WeakReference;
+
+/** Optional Fire TV bridge. All callbacks, including those from HomeActivity, run on main. */
 public final class FireHomeService extends AccessibilityService {
     static final String AMAZON = "com.amazon.tv.launcher";
-    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final long EARLY_BOOT = 90_000;
+    private static final int MAX_RECOVERY_MS = 4500;
+    private static final int[] RETRIES = {240, 660, 1200}; // successive delays in one recovery
+    private static WeakReference<FireHomeService> active = new WeakReference<>(null);
     private static long stockUntil, bootDeadline;
-    private static boolean inFront, connected, bootHandled, launching;
+    private static boolean inFront, bootHandled;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private boolean asleep, amazonHome, hasFocus;
+    private int homeWindow = -1;
+    private int retry = -1, unlockChecks;
+    private long firstRequest;
 
     static void setInFront(boolean visible) {
         inFront = visible;
         if (visible) {
             stockUntil = 0;
-            cancel();
+            bootHandled = true;
+        } else homeFocus(false);
+    }
+
+    // Amazon can take Home back just after Kanso resumes. Wait for stable focus.
+    static void homeFocus(boolean focused) {
+        FireHomeService service = active.get();
+        if (service != null) {
+            service.hasFocus = focused;
+            service.main.removeCallbacks(service.settled);
+            if (focused) service.main.postDelayed(service.settled, 500);
         }
     }
 
+    private final Runnable settled = () -> {
+        if (inFront) leaveHome();
+    };
+
+    // Called before starting an app, Settings or an uninstall dialog, even before its window exists.
+    static void leaveHome() {
+        bootHandled = true;
+        FireHomeService service = active.get();
+        if (service != null) service.clear();
+    }
+
     static void allowStockHome() {
-        cancel();
+        leaveHome();
         stockUntil = SystemClock.uptimeMillis() + 2500;
     }
 
@@ -41,77 +74,163 @@ public final class FireHomeService extends AccessibilityService {
             || name.equals(AMAZON + ".ui.HomeActivity");
     }
 
-    // Boot and accessibility binding can arrive in either order. Only a bound service opts in.
     public static final class Boot extends BroadcastReceiver {
         @Override public void onReceive(Context context, Intent intent) {
             if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || bootHandled) return;
             bootDeadline = SystemClock.elapsedRealtime() + 60_000;
-            if (connected) requestHome(context);
+            FireHomeService service = active.get();
+            if (service != null) service.startup();
         }
     }
 
+    private boolean bootPending() {
+        return !bootHandled && SystemClock.elapsedRealtime() < bootDeadline;
+    }
+
+    private void startup() {
+        if (!bootPending() || inFront || asleep) return;
+        if (ready()) requestHome();
+        else if (unlockChecks < 3) {
+            // Some sticks clear the lock without reporting USER_PRESENT.
+            main.removeCallbacks(wake);
+            main.postDelayed(wake, 1000L << unlockChecks++);
+        }
+    }
+
+    private final Runnable wake = () -> {
+        if (bootPending()) startup();
+        else if (amazonHome) requestHome();
+    };
+
     private final BroadcastReceiver signals = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                cancel();
-            } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(intent.getAction())
+            String action = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                asleep = true;
+                stopChecks();
+            } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
+                asleep = false;
+                // Let playback or a real app resume first. Waking alone is not a Home request.
+                main.removeCallbacks(wake);
+                if (amazonHome || bootPending()) main.postDelayed(wake, 500);
+            } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)
                     && "homekey".equals(intent.getStringExtra("reason"))) {
-                // Pressing Home on an already visible Amazon Home may not change the window.
                 stockUntil = 0;
-                requestHome(context);
+                requestHome();
             }
         }
     };
 
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag") // API 25–32 use a signature permission below.
     @Override protected void onServiceConnected() {
-        if (connected) return;
+        if (active.get() == this) return;
         IntentFilter filter = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(signals, filter, RECEIVER_NOT_EXPORTED);
         else registerReceiver(signals, filter, android.Manifest.permission.BIND_ACCESSIBILITY_SERVICE, null);
-        connected = true;
-        if (!bootHandled && SystemClock.elapsedRealtime() < bootDeadline) requestHome(this);
+        active = new WeakReference<>(this);
+        asleep = false;
+        if (bootPending()) startup();
+        else if (!bootHandled && bootDeadline == 0 && Build.MODEL.startsWith("AFT")
+                && SystemClock.elapsedRealtime() < EARLY_BOOT) {
+            // Amazon Home may already be visible, long before BOOT_COMPLETED is delivered.
+            bootDeadline = EARLY_BOOT;
+            main.postDelayed(this::startup, 500);
+        }
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || !AMAZON.equals(String.valueOf(event.getPackageName()))
+        if (event == null || active.get() != this || event.getPackageName() == null
                 || SystemClock.uptimeMillis() - event.getEventTime() > 1500) return;
-        if (isHome(event.getPackageName(), event.getClassName())) requestHome(this);
-        else cancel(); // Never pull the user out of Settings, Search or a dialog.
-    }
-
-    private static void cancel() {
-        main.removeCallbacksAndMessages(null);
-        launching = false;
-        bootHandled = true;
-    }
-
-    // React immediately, then check once after the last event. Fire OS may report
-    // Home before Kanso pauses, or take the foreground back during a burst.
-    private static void requestHome(Context context) {
-        if (SystemClock.uptimeMillis() < stockUntil) return;
-        // An early window can arrive while the TV is still locked. Keep the boot
-        // handoff available until boot completes or Kanso actually resumes.
-        if (bootDeadline != 0) bootHandled = true;
-        main.removeCallbacksAndMessages(null);
-        if (!inFront && !launching) {
-            launching = true;
-            open(context);
+        boolean amazon = AMAZON.contentEquals(event.getPackageName());
+        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            // Android 11 strips the source window ID without screen-reading privileges.
+            // Only use focus after a confirmed Home transition with no intervening app.
+            if (!amazon || !amazonHome || homeWindow != event.getWindowId()) return;
+            String view = String.valueOf(event.getClassName());
+            if (view.endsWith("EditText") || view.contains("Search")) leaveHome();
+            else if (!inFront && retry < 0) requestHome();
+            return;
         }
-        Context app = context.getApplicationContext();
-        main.postDelayed(() -> {
-            launching = false;
-            if (!inFront) open(app);
-        }, 240);
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        String pkg = String.valueOf(event.getPackageName());
+        String name = String.valueOf(event.getClassName());
+        if (getPackageName().equals(pkg)) return; // HomeActivity reports actual focus.
+        if (isHome(pkg, name)) {
+            if (SystemClock.uptimeMillis() < stockUntil) return;
+            trackHome(true);
+            homeWindow = event.getWindowId();
+            requestHome();
+            return;
+        }
+        // Keep a pending handoff through transient hints, the boot splash and same-window pane changes.
+        if ("android.widget.Toast".equals(name) || "com.amazon.aca".equals(pkg)
+                || ("com.amazon.tv.settings.v2".equals(pkg) && name.endsWith(".FallbackHome"))) return;
+        if (amazon && amazonHome && homeWindow == event.getWindowId()
+                && (name.equals("android.view.View") || name.equals("android.widget.FrameLayout"))) return;
+        leaveHome(); // Another app, Settings, Search, quick controls or a dialog.
     }
 
-    private static void open(Context context) {
-        if (!context.getSystemService(PowerManager.class).isInteractive()
-                || context.getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+    private void trackHome(boolean visible) {
+        if (visible == amazonHome) return;
+        amazonHome = visible;
+        // Subscribe to the extra focus signal only while Amazon Home is the last known screen.
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        if (visible) info.eventTypes |= AccessibilityEvent.TYPE_VIEW_FOCUSED;
+        else info.eventTypes &= ~AccessibilityEvent.TYPE_VIEW_FOCUSED;
+        setServiceInfo(info);
+    }
+
+    private void stopChecks() {
+        main.removeCallbacksAndMessages(null);
+        retry = -1;
+    }
+
+    private void clear() {
+        stopChecks();
+        trackHome(false);
+        homeWindow = -1;
+    }
+
+    private boolean ready() {
+        return !asleep && getSystemService(PowerManager.class).isInteractive()
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+
+    private void requestHome() {
+        long now = SystemClock.uptimeMillis();
+        if (now < stockUntil || !ready()) return;
+        if (retry < 0) {
+            firstRequest = now;
+            retry = 0;
+            if (!inFront) open();
+        }
+        // A new Home event just before onPause supersedes an earlier focus confirmation.
+        if (inFront && hasFocus) homeFocus(true);
+        scheduleCheck(RETRIES[0]);
+    }
+
+    private void scheduleCheck(int delay) {
+        main.removeCallbacks(check);
+        // Both a retry count and an absolute ceiling protect against noisy launchers.
+        main.postAtTime(check, Math.min(firstRequest + MAX_RECOVERY_MS, SystemClock.uptimeMillis() + delay));
+    }
+
+    private final Runnable check = new Runnable() {
+        @Override public void run() {
+            long elapsed = SystemClock.uptimeMillis() - firstRequest;
+            if (elapsed < MAX_RECOVERY_MS + 500 && !inFront && ready()) open();
+            if (++retry < RETRIES.length && elapsed < MAX_RECOVERY_MS) scheduleCheck(RETRIES[retry]);
+            else retry = -1;
+        }
+    };
+
+    private void open() {
         try {
-            context.startActivity(new Intent(context, HomeActivity.class)
+            startActivity(new Intent(this, HomeActivity.class)
                     .setAction(Intent.ACTION_MAIN)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                             | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
@@ -120,7 +239,7 @@ public final class FireHomeService extends AccessibilityService {
         }
     }
 
-    @Override public void onInterrupt() { cancel(); }
+    @Override public void onInterrupt() { clear(); }
 
     @Override public boolean onUnbind(Intent intent) {
         disconnect();
@@ -133,8 +252,10 @@ public final class FireHomeService extends AccessibilityService {
     }
 
     private void disconnect() {
-        if (connected) unregisterReceiver(signals);
-        connected = false;
-        cancel();
+        if (active.get() == this) {
+            unregisterReceiver(signals);
+            active.clear();
+        }
+        clear();
     }
 }

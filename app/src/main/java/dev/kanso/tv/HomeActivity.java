@@ -110,6 +110,11 @@ public final class HomeActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        FireHomeService.homeFocus(hasFocus);
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         closeMenu();

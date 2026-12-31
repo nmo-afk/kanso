@@ -30,9 +30,11 @@ Kanso keeps wide TV banners intact. If an app supplies a square icon in place of
 
 Open Kanso normally first. Check that your apps launch and that Settings opens. To try the Home shortcut, turn off any competing launcher override, then enable **Kanso Home** in the device’s accessibility settings if listed. Disable that service to stop the shortcut. A second launcher can stay installed.
 
-When enabled, Kanso Home responds to Amazon Home window changes and the system’s Home signal. It can also open Kanso after a restart. If repeated presses leave Amazon Home in front, Kanso tries once more after the last event. Opening Kanso, going to Fire TV Settings or Search, putting the device to sleep or pressing Back on Kanso Home cancels that retry.
+Kanso Home reacts to Amazon Home appearing and to the system’s Home signal when Fire OS sends it. Rapid presses share one recovery period with up to three retries. Kanso waits for its own window to hold focus before treating a return as complete. It cancels retries when you launch an app, enter a different screen, press Back on Kanso Home or put the stick to sleep.
 
-The service does not read screen contents, filter keys or change other accessibility services. Amazon Home may appear briefly. Some Fire OS builds may hide the accessibility switch or block the redirect. Kanso still works as a standalone app.
+After a restart, Kanso checks for an early accessibility connection on Fire TV and also handles the boot broadcast. On wake it gives a returning app time to resume before retrying a pending Home request. You do not need a helper app or an ongoing ADB connection.
+
+The service uses window changes across apps to stop recovery. It temporarily listens for focus changes while Amazon Home is the last known screen. It does not inspect screen text, filter keys or change other accessibility services. Amazon Home can appear briefly. Some Fire OS builds can suppress Home signals or reuse the Home window for other screens. If Fire OS sends no event, Kanso may miss a press. Back on Kanso Home lets you visit the stock launcher. Disable Kanso Home to stop the shortcut entirely.
 
 ## Building
 

@@ -1,7 +1,7 @@
 <resources>
     <string name="name">Kanso</string>
     <string name="service">Kanso Home</string>
-    <string name="service_description">Open Kanso at startup and when Fire TV reports Home. Kanso checks Amazon launcher window changes and system Home signals without reading screen contents or filtering keys. Disable this service to return to Amazon Home.</string>
+    <string name="service_description">Open Kanso at startup and when Fire TV reports Home. Kanso checks window changes to stop when another app opens, and focus changes on Amazon Home to recover missed presses. It does not read screen contents or filter keys. Disable this service to return to Amazon Home.</string>
     <string name="settings">Settings</string>
     <string name="all">All Apps</string>
     <string name="move">Move</string>
