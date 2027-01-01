@@ -24,19 +24,20 @@ public final class FireHomeService extends AccessibilityService {
     private static final int MAX_RECOVERY_MS = 4500;
     private static final int[] RETRIES = {240, 660, 1200}; // successive delays in one recovery
     private static WeakReference<FireHomeService> active = new WeakReference<>(null);
-    private static long stockUntil, bootDeadline;
+    private static long bootDeadline;
     private static boolean inFront, bootHandled;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean asleep, amazonHome, hasFocus;
     private int homeWindow = -1;
     private int retry = -1, unlockChecks;
-    private long firstRequest;
+    private long firstRequest, settingsUntil;
 
     static void setInFront(boolean visible) {
         inFront = visible;
         if (visible) {
-            stockUntil = 0;
+            FireHomeService service = active.get();
+            if (service != null) service.settingsUntil = 0;
             bootHandled = true;
         } else homeFocus(false);
     }
@@ -62,9 +63,10 @@ public final class FireHomeService extends AccessibilityService {
         if (service != null) service.clear();
     }
 
-    static void allowStockHome() {
-        leaveHome();
-        stockUntil = SystemClock.uptimeMillis() + 2500;
+    // Only the generic system Settings fallback can legitimately bounce via Amazon Home.
+    static void awaitSystemSettings() {
+        FireHomeService service = active.get();
+        if (service != null) service.settingsUntil = SystemClock.uptimeMillis() + 2500;
     }
 
     static boolean isHome(CharSequence pkg, CharSequence screen) {
@@ -115,7 +117,8 @@ public final class FireHomeService extends AccessibilityService {
                 if (amazonHome || bootPending()) main.postDelayed(wake, 500);
             } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)
                     && "homekey".equals(intent.getStringExtra("reason"))) {
-                stockUntil = 0;
+                settingsUntil = 0;
+                main.removeCallbacks(wake);
                 requestHome();
             }
         }
@@ -159,7 +162,6 @@ public final class FireHomeService extends AccessibilityService {
         String name = String.valueOf(event.getClassName());
         if (getPackageName().equals(pkg)) return; // HomeActivity reports actual focus.
         if (isHome(pkg, name)) {
-            if (SystemClock.uptimeMillis() < stockUntil) return;
             trackHome(true);
             homeWindow = event.getWindowId();
             requestHome();
@@ -191,6 +193,7 @@ public final class FireHomeService extends AccessibilityService {
 
     private void clear() {
         stopChecks();
+        settingsUntil = 0;
         trackHome(false);
         homeWindow = -1;
     }
@@ -202,7 +205,14 @@ public final class FireHomeService extends AccessibilityService {
 
     private void requestHome() {
         long now = SystemClock.uptimeMillis();
-        if (now < stockUntil || !ready()) return;
+        if (!ready()) return;
+        if (now < settingsUntil) {
+            // Keep the confirmed window. If Settings never appears, recover even when
+            // Fire OS reuses Home without another accessibility event or Home broadcast.
+            main.removeCallbacks(wake);
+            main.postAtTime(wake, settingsUntil);
+            return;
+        }
         if (retry < 0) {
             firstRequest = now;
             retry = 0;

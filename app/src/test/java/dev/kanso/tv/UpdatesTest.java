@@ -31,22 +31,23 @@ public class UpdatesTest {
     }
 
     private JSONObject metadata(String url, long size, String digest) throws Exception {
-        return new JSONObject().put("tag_name", "v1.0.4")
+        return new JSONObject().put("tag_name", "v1.0.5")
                 .put("assets", new org.json.JSONArray().put(new JSONObject()
                     .put("name", "kanso.apk").put("browser_download_url", url)
                     .put("size", size).put("digest", digest)));
     }
 
     @Test public void releaseParserRequiresExactAssetAndBoundedSize() throws Exception {
-        String url = Updater.REPO + "v1.0.4/kanso.apk";
+        String url = Updater.REPO + "v1.0.5/kanso.apk";
         String digest = "sha256:" + "a".repeat(64);
         Updater.Release parsed = Updater.parse(metadata(url, 43000, digest));
-        assertEquals("1.0.4", parsed.version);
+        assertEquals("1.0.5", parsed.version);
+        assertTrue(Updater.newer(parsed.version, "1.0.4"));
         assertEquals(digest, parsed.digest);
         assertEquals(43000, parsed.size);
         assertNull(Updater.parse(metadata(url, 43000, digest).put("prerelease", true)));
         assertNull(Updater.parse(metadata(url, 43000, digest).put("draft", true)));
-        assertNull(Updater.parse(metadata(url, 43000, digest).put("tag_name", "v1.0.4-rc")));
+        assertNull(Updater.parse(metadata(url, 43000, digest).put("tag_name", "v1.0.5-rc")));
         assertThrows(IOException.class, () -> Updater.parse(metadata("https://evil.example/kanso.apk", 43000, digest)));
         assertThrows(IOException.class, () -> Updater.parse(metadata(url, Updater.MAX_APK + 1, digest)));
         assertThrows(IOException.class, () -> Updater.parse(metadata(url, 43000, "bad")));

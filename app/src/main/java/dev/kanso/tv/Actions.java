@@ -26,9 +26,10 @@ final class Actions {
         if (start(new Intent("amazon.intent.action.MAINSETTINGS").setClassName(
                 FireHomeService.AMAZON, FireHomeService.AMAZON + ".ui.MainSettingsActivity"))) return;
         if (start(new Intent("amazon.intent.action.MAINSETTINGS"))) return;
-        FireHomeService.allowStockHome();
-        if (!start(new Intent(Settings.ACTION_SETTINGS))
-                && !start(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))) {
+        if (start(new Intent(Settings.ACTION_SETTINGS))
+                || start(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))) {
+            FireHomeService.awaitSystemSettings();
+        } else {
             failed(host.getString(R.string.settings));
         }
     }

@@ -76,7 +76,11 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        updater = Updater.get(this);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+        }
+        updater = Updater.get(getApplication());
         weather = Weather.get(this);
         catalog = new Catalog(this);
         actions = new Actions(this);
@@ -439,13 +443,15 @@ public final class HomeActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        navigateBack();
+    }
+
+    private void navigateBack() {
+        // Home is the root. A second Back after dismissing a menu must stay here too.
         if (moving != null) endMove();
         else if (allApps) {
             allApps = false;
             display(Catalog.ALL, 0);
-        } else {
-            FireHomeService.allowStockHome();
-            moveTaskToBack(true);
         }
     }
 }

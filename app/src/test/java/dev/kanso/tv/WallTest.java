@@ -32,7 +32,12 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowActivity;
+import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -138,10 +143,58 @@ public class WallTest {
         choose(3, R.string.move);
         press(KEYCODE_DPAD_DOWN);
         assertEquals(4, wall.position());
-        host.onBackPressed();
+        press(KEYCODE_BACK);
         assertEquals("example.app0", tile(3).item.id());
         assertEquals(3, wall.position());
         assertEquals(Catalog.ALL, tile(5).item.id());
+    }
+
+    @Implements(android.app.Activity.class)
+    public static class RootBackGuard extends ShadowActivity {
+        @Implementation @Override protected boolean moveTaskToBack(boolean nonRoot) {
+            throw new AssertionError("Back should never background the launcher");
+        }
+    }
+
+    @Test @Config(sdk = {30, 35}, shadows = RootBackGuard.class)
+    public void repeatedBackAfterAllAppsStaysOnHomeAndPreservesFocus() throws Exception {
+        open(6);
+        wall.focus(6);
+        press(KEYCODE_DPAD_CENTER);
+        assertEquals(6, wall.getChildCount());
+        press(KEYCODE_BACK);
+        assertEquals(8, wall.getChildCount());
+        for (int i = 0; i < 6; i++) press(KEYCODE_BACK);
+        assertEquals(6, wall.position());
+        assertTrue(tile(6).isFocused());
+        assertFalse(host.isFinishing());
+        assertNull(shadowOf(host).getNextStartedActivity());
+        press(KEYCODE_DPAD_RIGHT);
+        assertEquals(Catalog.SETTINGS, tile(wall.position()).item.id());
+    }
+
+    @Test @Config(shadows = RootBackGuard.class)
+    public void backDismissesOptionsAndPreviewWithoutLeavingHome() throws Exception {
+        open(3);
+        wall.focus(1);
+        assertTrue(tile(1).performLongClick());
+        idle(50);
+        Dialog menu = ShadowDialog.getLatestDialog();
+        menu.dispatchKeyEvent(new KeyEvent(ACTION_DOWN, KEYCODE_BACK));
+        menu.dispatchKeyEvent(new KeyEvent(ACTION_UP, KEYCODE_BACK));
+        idle(50);
+        assertFalse(menu.isShowing());
+        press(KEYCODE_BACK);
+        assertEquals(1, wall.position());
+        choose(4, R.string.preview_ambient);
+        Dialog preview = ShadowDialog.getLatestDialog();
+        preview.dispatchKeyEvent(new KeyEvent(ACTION_DOWN, KEYCODE_BACK));
+        preview.dispatchKeyEvent(new KeyEvent(ACTION_UP, KEYCODE_BACK));
+        idle(50);
+        assertFalse(preview.isShowing());
+        press(KEYCODE_BACK);
+        assertEquals(4, wall.position());
+        assertFalse(host.isFinishing());
     }
 
     @Test public void hiddenAppsReturnThroughTheAlphabeticalList() throws Exception {
@@ -199,10 +252,30 @@ public class WallTest {
         choose(4, R.string.preview_ambient);
         Dialog preview = ShadowDialog.getLatestDialog();
         assertTrue(preview.isShowing());
+        AmbientView scene = (AmbientView)((ViewGroup)preview.findViewById(android.R.id.content)).getChildAt(0);
+        // Robolectric attaches the dialog but leaves its window GONE. Supply the window
+        // visibility signals and advance vsync explicitly to exercise the real callback.
+        assertTrue(scene.isAttachedToWindow());
+        ShadowChoreographer.setPaused(true);
+        ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16));
+        scene.onVisibilityAggregated(true);
+        assertNotNull(ReflectionHelpers.getField(scene, "pacer"));
+        long firstFrame = ReflectionHelpers.getField(scene, "frameNanos");
+        idle(100);
+        long nextFrame = ReflectionHelpers.getField(scene, "frameNanos");
+        assertTrue(nextFrame > firstFrame);
+        scene.onVisibilityAggregated(false);
+        idle(50);
+        assertNull(ReflectionHelpers.getField(scene, "pacer"));
+        scene.onVisibilityAggregated(true);
+        idle(50);
+        assertNotNull(ReflectionHelpers.getField(scene, "pacer"));
         assertNull(shadowOf(host).getNextStartedActivity());
         preview.dispatchKeyEvent(new KeyEvent(ACTION_UP, KEYCODE_DPAD_DOWN));
         idle(50);
         assertFalse(preview.isShowing());
+        assertNull(ReflectionHelpers.getField(scene, "pacer"));
+        ShadowChoreographer.setPaused(false);
         assertEquals(4, wall.position());
         tile(4).performClick();
         assertEquals("com.amazon.tv.launcher.ui.MainSettingsActivity",

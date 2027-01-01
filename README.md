@@ -21,7 +21,8 @@ Save the linked URL in Downloader or use it for one shortened code. It always po
 | Uninstall | Request system confirmation for a removable app |
 | Settings | Open Fire TV settings directly |
 | Hold Select on Settings | Kanso screensaver, weather and update options |
-| Back on Home | Leave Kanso and temporarily allow the stock launcher through |
+| Back on Home | Stay on the current tile, even after repeated presses |
+| Back in menus or All Apps | Dismiss the menu or return to the Home grid |
 
 Home starts with all launchable apps. New installs appear automatically. Apps with both standard and TV entries appear once, with the TV entry preferred.
 
@@ -31,18 +32,25 @@ Kanso keeps wide TV banners intact. If an app supplies a square icon in place of
 
 Open Kanso normally first. Check that your apps launch and that Settings opens. To try the Home shortcut, turn off any competing launcher override, then enable **Kanso Home** in the device’s accessibility settings if listed. Disable that service to stop the shortcut. A second launcher can stay installed.
 
-Kanso Home reacts to Amazon Home appearing and to the system’s Home signal when Fire OS sends it. Rapid presses share one recovery period with up to three retries. Kanso waits for its own window to hold focus before treating a return as complete. It cancels retries when you launch an app, enter a different screen, press Back on Kanso Home or put the stick to sleep.
+Kanso Home reacts to Amazon Home appearing and to the system’s Home signal when Fire OS sends it. Rapid presses share one recovery period with up to three retries. Kanso waits for its own window to hold focus before treating a return as complete. It cancels retries when you launch an app, enter a different screen or put the stick to sleep.
+
+Back at the root of Kanso keeps the launcher in front. Only the generic system Settings fallback gets a brief handoff period. If Amazon Home appears during that handoff and Settings never opens, Kanso can recover even if the Home window stays unchanged. A Home signal takes effect immediately.
 
 After a restart, Kanso checks for an early accessibility connection on Fire TV and also handles the boot broadcast. On wake it gives a returning app time to resume before retrying a pending Home request. You do not need a helper app or an ongoing ADB connection.
 
-The service uses window changes across apps to stop recovery. It temporarily listens for focus changes while Amazon Home is the last known screen. It does not inspect screen text, filter keys or change other accessibility services. Amazon Home can appear briefly. Some Fire OS builds can suppress Home signals or reuse the Home window for other screens. If Fire OS sends no event, Kanso may miss a press. Back on Kanso Home lets you visit the stock launcher. Disable Kanso Home to stop the shortcut entirely.
+The service uses window changes across apps to stop recovery. It temporarily listens for focus changes while Amazon Home is the last known screen. It does not inspect screen text, filter keys or change other accessibility services. Amazon Home can appear briefly. Some Fire OS builds can suppress Home signals or reuse the Home window for other screens. If Fire OS sends no event, Kanso may miss a press. To use the stock launcher, disable Kanso Home in the accessibility settings.
 
 ## Kanso screensaver (experimental Fire OS compatibility)
 
 Hold Select on the Settings tile and choose **Preview screensaver**. Press a remote key to exit.
-The native screensaver uses the original midnight blue (#101B2B), slowly moving blue light,
-a large 24-hour clock, the full date and continuous drift of the entire text group. There is no
-video or image download. Weather is enabled by default (unless previously switched off), uses
+Four layers of blue waves travel across Kanso’s original midnight blue (#101B2B).
+Kanso draws the curves at the window’s resolution. The 24-hour clock, full date, weather
+icon, conditions and credit drift more slowly as one layer. No video or image download is needed.
+The animation follows the display refresh up to 60 fps. On a 60 Hz display it targets 30 fps
+for the rest of the visible session if it misses over 15% of frame slots in a three-second
+sample. Motion speed remains the same. Actual performance depends on the device and display.
+
+Weather is enabled by default (unless previously switched off), uses
 the selected Liverpool postcode area, and appears on both Home and the screensaver.
 Both views share a cache, request current conditions in Celsius every 15 minutes while visible,
 and hide readings older than two hours based on the provider timestamp. No location permission
@@ -108,7 +116,7 @@ Use JDK 17, Android SDK 35 and Build Tools 35.0.0. The Gradle wrapper downloads 
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 ```
 
-Tests use simulated Android devices. On the stick, press Home from playback and then several times in quick succession. Try Home again directly from Amazon Home, wake the stick and restart it without opening another app. Check that Back still lets you visit Amazon Home and that Settings, app details and uninstall confirmation stay open.
+Tests use simulated Android devices. On the stick, press Home from playback and then several times in quick succession. Try Home again directly from Amazon Home, wake the stick and restart it without opening another app. Check that repeated Back presses stay on the same tile after exiting All Apps or the preview, and that Settings, app details and uninstall confirmation stay open. Check both the preview and the system screensaver for smooth waves and consistent spacing between all clock and weather rows.
 
 ## Publishing an update
 

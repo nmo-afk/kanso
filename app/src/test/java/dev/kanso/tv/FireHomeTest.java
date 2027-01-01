@@ -69,9 +69,9 @@ public final class FireHomeTest {
         service.onAccessibilityEvent(event);
         assertNull(shadowOf(service).getNextStartedActivity());
         SystemClock.sleep(1000);
-        FireHomeService.allowStockHome();
-        event.setEventTime(SystemClock.uptimeMillis());
-        service.onAccessibilityEvent(event);
+        FireHomeService.leaveHome();
+        playback(service);
+        waitFor(4000);
         assertNull(shadowOf(service).getNextStartedActivity());
     }
 
@@ -156,7 +156,7 @@ public final class FireHomeTest {
         assertNull(shadowOf(service).getNextStartedActivity());
     }
 
-    @Test public void settingsBackAndSleepCancelRecovery() {
+    @Test public void settingsAndSleepCancelRecovery() {
         var service = service();
         window(service, HOME);
         assertHome(service);
@@ -165,8 +165,10 @@ public final class FireHomeTest {
         assertNull(shadowOf(service).getNextStartedActivity());
         window(service, HOME);
         assertHome(service);
-        FireHomeService.allowStockHome();
+        FireHomeService.leaveHome();
+        FireHomeService.awaitSystemSettings();
         window(service, HOME);
+        window(service, PKG + ".ui.MainSettingsActivity");
         waitFor(2600);
         assertNull(shadowOf(service).getNextStartedActivity());
         window(service, HOME);
@@ -365,16 +367,48 @@ public final class FireHomeTest {
         assertNull(shadowOf(service).getNextStartedActivity());
     }
 
-    @Test public void backSuppressesStockFocusUntilThereIsANewHomeSignal() {
+    @Test public void failedSettingsHandoffRecoversOnTheSameHomeWindow() {
         var service = service();
-        FireHomeService.allowStockHome();
+        FireHomeService.awaitSystemSettings();
         window(service, HOME);
-        waitFor(3000);
+        waitFor(1900);
         focus(service, -1);
+        assertNull(shadowOf(service).getNextStartedActivity());
+        waitFor(610);
+        assertHome(service);
+        settledHome();
+        FireHomeService.setInFront(false);
+        focus(service, -1);
+        waitFor(3500);
+        assertNull(shadowOf(service).getNextStartedActivity());
+    }
+
+    @Test public void explicitHomeOverridesPendingSystemSettings() {
+        var service = service();
+        FireHomeService.awaitSystemSettings();
+        window(service, HOME);
         assertNull(shadowOf(service).getNextStartedActivity());
         service.sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).putExtra("reason", "homekey"));
         waitFor(50);
         assertHome(service);
+        settledHome();
+        FireHomeService.setInFront(false);
+        playback(service);
+        waitFor(3000);
+        assertNull(shadowOf(service).getNextStartedActivity());
+    }
+
+    @Test public void appExitToStockHomeNeedsNoHomeKeyOrSecondWindow() {
+        var service = service();
+        settledHome();
+        FireHomeService.leaveHome();
+        FireHomeService.setInFront(false);
+        playback(service);
+        window(service, HOME);
+        assertHome(service);
+        settledHome();
+        waitFor(4000);
+        assertNull(shadowOf(service).getNextStartedActivity());
     }
 
     @Test public void wakeDoesNotInterruptPlaybackEvenWhenHomeAppearedDuringStandby() {

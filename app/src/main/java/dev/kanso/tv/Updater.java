@@ -1,5 +1,6 @@
 package dev.kanso.tv;
 
+import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -34,7 +35,7 @@ final class Updater {
     private static final int SIGNATURE_FLAGS = Build.VERSION.SDK_INT >= 28
             ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
     private static Updater instance;
-    private final Context app;
+    private final Application app;
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -44,12 +45,12 @@ final class Updater {
 
     interface Result { void done(String status, String version); }
 
-    static Updater get(Context context) {
-        if (instance == null) instance = new Updater(context.getApplicationContext());
+    static Updater get(Application app) {
+        if (instance == null) instance = new Updater(app);
         return instance;
     }
 
-    private Updater(Context app) {
+    private Updater(Application app) {
         this.app = app;
         prefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE);
     }
