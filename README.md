@@ -60,6 +60,35 @@ API. If the hosted endpoint is unreachable, the app can query Open-Meteo directl
 view starts scheduled background requests when hidden. Weather may be switched off in Kanso settings.
 The cloud source and tests are in `weather-cloud/`; no paid service, database or scheduled job is needed.
 
+### Using Kanso with Onibi
+
+Onibi 1.1.1 defaults to two minutes of inactivity on a browsing screen. It starts fetching
+its first picture at that point. Check **Settings → Screensaver → Start when idle** in Onibi
+if you changed its delay. Onibi needs to stay in focus to show its own screensaver.
+
+Use **five minutes** for the Fire TV idle delay. This gives Onibi about three minutes
+before Fire OS can switch to Kanso. Both timers count from the last interaction.
+Onibi skips video playback, settings and text entry. Test from its main browsing screen.
+
+If Kanso already starts after one minute, only the Fire TV delay needs changing. In AirHQ
+Shell, send each command separately. The second should return `300000`.
+
+```sh
+settings put system screen_off_timeout 300000
+settings get system screen_off_timeout
+```
+
+Alternatively, hold Select on Kanso’s **Settings** tile, open **Screensaver delay** and choose
+**Set to 5 minutes**. Allow Kanso to modify system settings if prompted. On devices without
+that permission screen, use the AirHQ command above, then select **Check again**.
+Kanso reads the value back to confirm it. You can revoke the optional access after the change.
+
+This delay applies across apps. Installing an update, launching Kanso, opening the delay menu
+or restarting the stick leaves the setting unchanged. The separate sleep timeout is untouched.
+To restore a previous one-minute delay, run `settings put system screen_off_timeout 60000`.
+
+### First-time system setup
+
 For system-wide idle activation, choose **System screensaver settings** if available and select
 Kanso screensaver. Fire OS may hide that menu. DreamService support varies by firmware, so the
 automatic system-wide behavior needs real-device testing. This APK does not change system
@@ -84,12 +113,13 @@ adb shell settings put secure screensaver_components dev.kanso.tv/.AmbientDream
 adb shell settings put secure screensaver_default_component dev.kanso.tv/.AmbientDream
 adb shell settings put secure screensaver_enabled 1
 adb shell settings put secure screensaver_activate_on_sleep 1
-adb shell settings put system screen_off_timeout 60000
+adb shell settings put system screen_off_timeout 300000
 ```
 
-The recommended idle delay is one minute; leave the separate sleep timeout unchanged. Test first on Home, then in another idle app,
-then during actual playback and after a reboot. Restore your recorded settings using the original namespace (secure or system) and value,
-or `settings delete NAMESPACE KEY` if the original output was `null` if the screen stays black, starts during playback, or wake is unreliable.
+Test first on Home, then in another idle app, during playback and after a reboot.
+If the screen stays black, the screensaver starts during playback or wake is unreliable,
+restore your recorded settings using the original namespace (secure or system) and value.
+Use `settings delete NAMESPACE KEY` for any setting whose original output was `null`.
 No root or persistent ADB connection is required. Do not disable Amazon's power management.
 
 ## Automatic updates

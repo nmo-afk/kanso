@@ -247,6 +247,38 @@ public class WallTest {
         assertEquals(Catalog.ALL, tile(6).item.id());
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void delayMenuShowsSystemValueAndBackKeepsSettingsFocused() throws Exception {
+        Settings.System.putInt(context.getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, 60_000);
+        open(3);
+        choose(4, R.string.idle_delay);
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        assertTrue(dialog.isShowing());
+        ViewGroup content = dialog.findViewById(android.R.id.content);
+        ViewGroup panel = (ViewGroup)content.getChildAt(0);
+        assertTrue(((android.widget.TextView)panel.getChildAt(0)).getText().toString().contains("1 minute"));
+        assertEquals(host.getString(R.string.delay_set), ((android.widget.TextView)panel.getChildAt(2)).getText());
+        int width = host.getResources().getDisplayMetrics().widthPixels;
+        panel.measure(android.view.View.MeasureSpec.makeMeasureSpec(width * 500 / 960, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.UNSPECIFIED);
+        panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
+        assertTrue(panel.getHeight() < host.getResources().getDisplayMetrics().heightPixels * .85f);
+        if (System.getenv("KANSO_DELAY_RENDER") != null) {
+            Bitmap image = Bitmap.createBitmap(panel.getWidth(), panel.getHeight(), Bitmap.Config.ARGB_8888);
+            panel.draw(new Canvas(image));
+            try (var output = new java.io.FileOutputStream(System.getenv("KANSO_DELAY_RENDER"))) {
+                image.compress(Bitmap.CompressFormat.PNG, 100, output);
+            }
+        }
+        dialog.dispatchKeyEvent(new KeyEvent(ACTION_DOWN, KEYCODE_BACK));
+        dialog.dispatchKeyEvent(new KeyEvent(ACTION_UP, KEYCODE_BACK));
+        idle(50);
+        assertFalse(dialog.isShowing());
+        assertEquals(4, wall.position());
+        assertEquals(60_000, Settings.System.getInt(context.getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT));
+        assertNull(shadowOf(host).getNextStartedActivity());
+    }
+
     @Test public void screensaverPreviewAndSettingsPreserveHomeFocus() throws Exception {
         open(3);
         choose(4, R.string.preview_ambient);

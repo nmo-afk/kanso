@@ -319,9 +319,7 @@ public final class HomeActivity extends Activity {
         });
         choices.put(R.string.details, () -> actions.details(item));
         if (item.removable()) choices.put(R.string.uninstall, () -> actions.uninstall(item));
-        menu = new Options(this, item.label(), choices);
-        menu.setOnDismissListener(dialog -> { if (dialog == menu) menu = null; });
-        menu.show();
+        showMenu(new Options(this, item.label(), choices));
         return true;
     }
 
@@ -348,6 +346,7 @@ public final class HomeActivity extends Activity {
     private void kansoSettings() {
         Map<Integer, Runnable> choices = new LinkedHashMap<>();
         choices.put(R.string.preview_ambient, this::previewAmbient);
+        choices.put(R.string.idle_delay, () -> new ScreenDelay(this).show());
         choices.put(R.string.configure_ambient, () -> {
             if (!actions.start(new Intent(Settings.ACTION_DREAM_SETTINGS)))
                 Toast.makeText(this, "Fire OS hides screensaver settings. See Kanso's ADB setup guide.", Toast.LENGTH_LONG).show();
@@ -371,9 +370,19 @@ public final class HomeActivity extends Activity {
             updater.setAutomatic(!auto);
             if (!auto) updater.check(true, this::updateStatus);
         });
-        menu = new Options(this, getString(R.string.kanso_options), choices);
+        showMenu(new Options(this, getString(R.string.kanso_options), choices));
+    }
+
+    void showMenu(Options options) {
+        closeMenu();
+        menu = options;
         menu.setOnDismissListener(dialog -> { if (dialog == menu) menu = null; });
         menu.show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == ScreenDelay.ACCESS_REQUEST) new ScreenDelay(this).afterPermission();
     }
 
     private void previewAmbient() {

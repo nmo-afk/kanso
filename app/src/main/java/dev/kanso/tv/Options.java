@@ -17,6 +17,10 @@ import java.util.Map;
 /** Modal remote menu. Back dismisses it and restores focus to the same app. */
 final class Options extends Dialog {
     Options(HomeActivity host, String title, Map<Integer, Runnable> actions) {
+        this(host, title, null, actions);
+    }
+
+    Options(HomeActivity host, String title, String message, Map<Integer, Runnable> actions) {
         super(host);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window window = getWindow();
@@ -32,6 +36,16 @@ final class Options extends Dialog {
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         heading.setTextColor(host.getColor(R.color.sky));
         box.addView(heading, -1, (int)(unit * 49));
+        if (message != null) {
+            TextView body = line(host, message, unit);
+            body.setSingleLine(false);
+            body.setEllipsize(null);
+            body.setTextSize(TypedValue.COMPLEX_UNIT_PX, unit * 15);
+            body.setTextColor(host.getColor(R.color.pearl));
+            body.setPadding(inset, 0, inset, inset);
+            box.addView(body, -1, -2);
+        }
+        int firstButton = box.getChildCount();
         for (var action : actions.entrySet()) {
             TextView button = line(host, host.getString(action.getKey()), unit);
             button.setFocusable(true);
@@ -48,8 +62,8 @@ final class Options extends Dialog {
             box.addView(button, -1, (int)(43 * unit));
         }
         setContentView(box);
-        window.setLayout((int)(unit * 300), -2);
-        box.getChildAt(1).requestFocus();
+        window.setLayout((int)(unit * (message == null ? 300 : 500)), -2);
+        box.getChildAt(firstButton).requestFocus();
     }
 
     private static TextView line(HomeActivity host, String label, float unit) {
